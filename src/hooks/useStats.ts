@@ -11,6 +11,7 @@ interface Stats {
   activeCases: number;
   tasksDueToday: number;
   pipelineValue: number;
+  whatsappLeads: number;
   loading: boolean;
 }
 
@@ -21,6 +22,7 @@ export function useStats(): Stats {
     activeCases: 0,
     tasksDueToday: 0,
     pipelineValue: 0,
+    whatsappLeads: 0,
     loading: true,
   });
 
@@ -32,7 +34,8 @@ export function useStats(): Stats {
     }
     (async () => {
       const today = new Date().toISOString().slice(0, 10);
-      const [apps, cases, tasks, pipeline] = await Promise.all([
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const [apps, cases, tasks, pipeline, whatsapp] = await Promise.all([
         supabase
           .from("b2b_applications")
           .select("id", { count: "exact", head: true })
@@ -47,6 +50,10 @@ export function useStats(): Stats {
           .eq("status", "pending")
           .lte("due_date", today),
         supabase.from("cases").select("value").neq("stage", "completed"),
+        supabase
+          .from("whatsapp_leads")
+          .select("id", { count: "exact", head: true })
+          .gte("first_seen_at", weekAgo),
       ]);
 
       const pipelineTotal =
@@ -57,6 +64,7 @@ export function useStats(): Stats {
         activeCases: cases.count ?? 0,
         tasksDueToday: tasks.count ?? 0,
         pipelineValue: pipelineTotal,
+        whatsappLeads: whatsapp.count ?? 0,
         loading: false,
       });
     })();

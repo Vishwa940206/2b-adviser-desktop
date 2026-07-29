@@ -8,6 +8,7 @@ import {
   Inbox,
   Landmark,
   Link2,
+  MessageCircle,
   Sparkles,
   TrendingUp,
   Zap,
@@ -74,6 +75,16 @@ export default function DashboardPage() {
       iconColor: "text-emerald-600",
       valueCls: "text-[var(--text-primary)]",
     },
+    {
+      label: "WhatsApp",
+      value: stats.loading ? "—" : String(stats.whatsappLeads),
+      hint: "New leads this week",
+      href: "/whatsapp",
+      Icon: MessageCircle,
+      iconBg: "bg-green-100",
+      iconColor: "text-green-600",
+      valueCls: "text-[var(--text-primary)]",
+    },
   ];
 
   const isBoE = rates.quotedRatesSource === "boe_quoted";
@@ -98,7 +109,7 @@ export default function DashboardPage() {
       <div className="p-6 space-y-7">
 
         {/* KPI row */}
-        <div className="grid grid-cols-4 gap-px rounded-2xl border border-[var(--border)] bg-[var(--border)] overflow-hidden">
+        <div className="grid grid-cols-5 gap-px rounded-2xl border border-[var(--border)] bg-[var(--border)] overflow-hidden">
           {kpis.map((k) => {
             const Icon = k.Icon;
             return (

@@ -8,6 +8,7 @@ import {
   FileText,
   Inbox,
   Landmark,
+  MessageCircle,
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +23,7 @@ const ICONS: Record<NotificationType, typeof Bell> = {
   application_status: RefreshCw,
   document_uploaded: FileText,
   rate_change: Landmark,
+  whatsapp_lead: MessageCircle,
 };
 
 export function NotificationBell() {
