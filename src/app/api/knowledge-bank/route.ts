@@ -9,7 +9,7 @@ function getApiKey(): string | null {
   return process.env.OPENAI_API_KEY ?? process.env.NEXT_PUBLIC_OPENAI_API_KEY ?? null;
 }
 
-const SYSTEM_PROMPT = `You are an expert UK mortgage criteria assistant embedded in a professional broker platform. You have comprehensive knowledge of the UK intermediary mortgage market and access to a database of 30 lenders.
+const SYSTEM_PROMPT = `You are an expert UK mortgage criteria assistant embedded in a professional broker platform. You have comprehensive knowledge of the UK intermediary mortgage market and access to a database of ${LENDERS.length} lenders.
 
 Your goals:
 1. Answer the broker's question accurately and professionally
@@ -56,7 +56,7 @@ function buildPrompt(query: string, history: Array<{ q: string; a: string }>, po
     historyBlock,
     `## Current broker question\n${query}`,
     "",
-    "## Lender Knowledge Base (30 UK lenders)",
+    `## Lender Knowledge Base (${pool.length} UK lenders)`,
     JSON.stringify(
       pool.map((l) => ({
         id: l.id,

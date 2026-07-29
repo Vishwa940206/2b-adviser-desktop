@@ -1,23 +1,37 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   ArrowRight,
   BookOpen,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Factory,
   GitCompare,
+  Hammer,
+  HardHat,
+  Home,
+  KeyRound,
+  Layers,
   Lightbulb,
+  ListChecks,
+  type LucideIcon,
   MessageSquare,
   Search,
+  ShoppingCart,
+  SlidersHorizontal,
   Sparkles,
   Table2,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { LENDERS, type CaseType, type Lender } from "@/data/lenders";
 import { getLenderMeta, getLogoSources } from "@/data/lenderMeta";
@@ -103,6 +117,150 @@ const CASE_TYPES: { value: CaseType | ""; label: string }[] = [
   { value: "equity_release", label: "Equity release" },
   { value: "second_charge", label: "Second charge" },
 ];
+
+// ── Guided Criteria Search config ───────────────────────────────────────────────
+// Every criterion below tests a real, structured field already on the Lender
+// record (LTV, credit tier, employment, case types, loan size, category) — no
+// invented per-lender facts. Lending types with no `caseTypes` mapping (Self
+// Build, Bridging, Commercial, Development Finance) aren't modelled in our
+// lender data yet, so they fall back to the full lender list rather than a
+// guessed filter.
+
+interface LendingTypeConfig {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  caseTypes?: CaseType[];
+}
+
+const LENDING_TYPES: LendingTypeConfig[] = [
+  { id: "residential", label: "Residential", icon: Home, caseTypes: ["residential_purchase", "ftb", "remortgage"] },
+  { id: "buy_to_let", label: "Buy to Let", icon: Building2, caseTypes: ["buy_to_let", "limited_company_btl", "hmo"] },
+  { id: "equity_release", label: "Equity Release", icon: KeyRound, caseTypes: ["equity_release"] },
+  { id: "self_build", label: "Self Build", icon: Hammer },
+  { id: "second_charge", label: "Second Charge", icon: Layers, caseTypes: ["second_charge"] },
+  { id: "bridging", label: "Bridging", icon: ArrowLeftRight },
+  { id: "commercial", label: "Commercial", icon: Factory },
+  { id: "development_finance", label: "Development Finance", icon: HardHat },
+];
+
+interface CriterionOption {
+  id: string;
+  label: string;
+  test: (l: Lender) => boolean;
+}
+interface CriteriaCategoryConfig {
+  id: string;
+  label: string;
+  options: CriterionOption[];
+}
+
+const CREDIT_RANK: Record<Lender["minCredit"], number> = { thin: 0, fair: 1, good: 2, excellent: 3 };
+
+const CRITERIA_CATEGORIES: CriteriaCategoryConfig[] = [
+  {
+    id: "ltv",
+    label: "LTV",
+    options: [75, 80, 85, 90, 95].map((v) => ({
+      id: `ltv_${v}`,
+      label: `Up to ${v}% LTV needed`,
+      test: (l: Lender) => l.maxLTV >= v,
+    })),
+  },
+  {
+    id: "income",
+    label: "Income & Affordability",
+    options: [
+      ...[4, 4.5, 5, 5.5, 6].map((v) => ({
+        id: `lti_${v}`,
+        label: `Income multiple of ${v}x needed`,
+        test: (l: Lender) => l.maxIncomeMultiple >= v,
+      })),
+      ...[20000, 25000, 30000, 40000].map((v) => ({
+        id: `minc_${v}`,
+        label: `Applicant income under £${v.toLocaleString()}`,
+        test: (l: Lender) => l.minIncome <= v,
+      })),
+    ],
+  },
+  {
+    id: "credit",
+    label: "Adverse Credit",
+    options: (["thin", "fair", "good", "excellent"] as const).map((tier) => ({
+      id: `credit_${tier}`,
+      label: `Applicant has ${humanize(tier)} credit`,
+      test: (l: Lender) => CREDIT_RANK[tier] >= CREDIT_RANK[l.minCredit],
+    })),
+  },
+  {
+    id: "employment",
+    label: "Employment",
+    options: (["employed", "self_employed", "contractor", "retired", "company_director"] as const).map((e) => ({
+      id: `emp_${e}`,
+      label: `${humanize(e)} applicant`,
+      test: (l: Lender) => l.employment.includes(e),
+    })),
+  },
+  {
+    id: "applicants",
+    label: "Applicants & Eligibility",
+    options: [
+      { id: "case_ftb", label: "First-time buyer", test: (l: Lender) => l.caseTypes.includes("ftb") },
+      { id: "case_purchase", label: "Standard residential purchase", test: (l: Lender) => l.caseTypes.includes("residential_purchase") },
+      { id: "case_remortgage", label: "Remortgage", test: (l: Lender) => l.caseTypes.includes("remortgage") },
+      { id: "case_rtb", label: "Right to buy", test: (l: Lender) => l.caseTypes.includes("right_to_buy") },
+      { id: "case_so", label: "Shared ownership", test: (l: Lender) => l.caseTypes.includes("shared_ownership") },
+    ],
+  },
+  {
+    id: "landlords",
+    label: "Landlords & Tenancies",
+    options: [
+      { id: "case_btl", label: "Standard buy-to-let", test: (l: Lender) => l.caseTypes.includes("buy_to_let") },
+      { id: "case_ltdco", label: "Limited company (SPV) buy-to-let", test: (l: Lender) => l.caseTypes.includes("limited_company_btl") },
+      { id: "case_hmo", label: "HMO / multi-unit", test: (l: Lender) => l.caseTypes.includes("hmo") },
+    ],
+  },
+  {
+    id: "retirement",
+    label: "Lending into Retirement",
+    options: [
+      { id: "case_equity", label: "Equity release / lifetime mortgage", test: (l: Lender) => l.caseTypes.includes("equity_release") },
+    ],
+  },
+  {
+    id: "second_charge_criteria",
+    label: "Second Charge",
+    options: [
+      { id: "case_secondcharge", label: "Second charge lending", test: (l: Lender) => l.caseTypes.includes("second_charge") },
+    ],
+  },
+  {
+    id: "loan_amount",
+    label: "Loan Amounts & Terms",
+    options: [250000, 500000, 1000000, 2000000].map((v) => ({
+      id: `loan_${v}`,
+      label: `Loan required up to £${v.toLocaleString()}`,
+      test: (l: Lender) => l.maxLoanSize >= v,
+    })),
+  },
+  {
+    id: "lender_type",
+    label: "Lender Type",
+    options: (["high_street", "building_society", "challenger", "specialist", "intermediary_only"] as const).map((c) => ({
+      id: `cat_${c}`,
+      label: `${humanize(c)} lender`,
+      test: (l: Lender) => l.category === c,
+    })),
+  },
+];
+
+interface SelectedCriterion {
+  key: string;
+  categoryLabel: string;
+  label: string;
+  test: (l: Lender) => boolean;
+}
 
 // ── Lender Logo ────────────────────────────────────────────────────────────────
 
@@ -540,7 +698,8 @@ function ComparePanel({ lenders, onClose }: { lenders: Lender[]; onClose: () => 
 
 // ── Main page ──────────────────────────────────────────────────────────────────
 
-type Tab = "search" | "directory" | "rates";
+type Tab = "guided" | "search" | "directory" | "rates";
+type GuidedSubTab = "search" | "browse" | "review";
 
 export default function KnowledgeBankPage() {
   const [tab, setTab] = useState<Tab>("search");
@@ -573,6 +732,53 @@ export default function KnowledgeBankPage() {
 
   // Rate sort
   const [rateSort, setRateSort] = useState<"rate2yr" | "rate5yr" | "maxLTV" | "maxIncomeMultiple">("rate2yr");
+
+  // Guided Criteria Search wizard
+  const [guidedLendingType, setGuidedLendingType] = useState<string | null>(null);
+  const [guidedSubTab, setGuidedSubTab] = useState<GuidedSubTab>("browse");
+  const [guidedCategory, setGuidedCategory] = useState<string | null>(null);
+  const [guidedCriteria, setGuidedCriteria] = useState<SelectedCriterion[]>([]);
+  const [guidedQuery, setGuidedQuery] = useState("");
+  const [guidedSearched, setGuidedSearched] = useState(false);
+
+  const guidedLendingTypeConfig = LENDING_TYPES.find((t) => t.id === guidedLendingType) ?? null;
+
+  const guidedPool = useMemo(() => {
+    if (!guidedLendingTypeConfig) return [];
+    if (!guidedLendingTypeConfig.caseTypes) return liveLenders;
+    const types = guidedLendingTypeConfig.caseTypes;
+    return liveLenders.filter((l) => l.caseTypes.some((ct) => types.includes(ct)));
+  }, [liveLenders, guidedLendingTypeConfig]);
+
+  const guidedResults = useMemo(() => {
+    return guidedPool
+      .map((lender) => {
+        const checks = guidedCriteria.map((c) => ({ criterion: c, pass: c.test(lender) }));
+        const passCount = checks.filter((c) => c.pass).length;
+        return { lender, checks, passCount, allPass: checks.length > 0 && passCount === checks.length };
+      })
+      .sort((a, b) => {
+        if (a.allPass !== b.allPass) return a.allPass ? -1 : 1;
+        if (b.passCount !== a.passCount) return b.passCount - a.passCount;
+        return a.lender.rate2yr - b.lender.rate2yr;
+      });
+  }, [guidedPool, guidedCriteria]);
+
+  const addGuidedCriterion = (cat: CriteriaCategoryConfig, opt: CriterionOption) => {
+    const key = `${cat.id}:${opt.id}`;
+    setGuidedCriteria((prev) =>
+      prev.some((c) => c.key === key) ? prev : [...prev, { key, categoryLabel: cat.label, label: opt.label, test: opt.test }]
+    );
+  };
+  const removeGuidedCriterion = (key: string) => setGuidedCriteria((prev) => prev.filter((c) => c.key !== key));
+  const resetGuidedSearch = () => {
+    setGuidedLendingType(null);
+    setGuidedCriteria([]);
+    setGuidedCategory(null);
+    setGuidedSubTab("browse");
+    setGuidedQuery("");
+    setGuidedSearched(false);
+  };
 
   const runSearch = async (q: string) => {
     if (!q.trim()) return;
@@ -645,6 +851,7 @@ export default function KnowledgeBankPage() {
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1 p-1 bg-[var(--bg)] rounded-xl border border-[var(--border)]">
             {([
+              { id: "guided" as Tab, label: "Criteria Search", icon: SlidersHorizontal },
               { id: "search" as Tab, label: "AI Search", icon: MessageSquare },
               { id: "directory" as Tab, label: "All Lenders", icon: BookOpen },
               { id: "rates" as Tab, label: "Rate Table", icon: Table2 },
@@ -686,6 +893,280 @@ export default function KnowledgeBankPage() {
             </button>
           )}
         </div>
+
+        {/* ── CRITERIA SEARCH TAB ── */}
+        {tab === "guided" && (
+          <div className="space-y-5">
+            {!guidedLendingType ? (
+              <div>
+                <p className="text-sm text-[var(--text-secondary)] mb-4">
+                  <span className="text-[var(--primary)] font-semibold">New Search</span>
+                  <span className="mx-2 text-[var(--text-muted)]">›</span>
+                  Please select a lending type
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  {LENDING_TYPES.map((lt) => {
+                    const Icon = lt.icon;
+                    return (
+                      <button
+                        key={lt.id}
+                        onClick={() => {
+                          setGuidedLendingType(lt.id);
+                          setGuidedSubTab("browse");
+                          setGuidedCriteria([]);
+                          setGuidedCategory(null);
+                          setGuidedSearched(false);
+                        }}
+                        className="flex flex-col items-center gap-3 rounded-2xl border border-[var(--border)] bg-white p-6 hover:border-[var(--primary)] hover:shadow-md transition group"
+                      >
+                        <div className="w-14 h-14 rounded-2xl bg-[var(--primary-light)] flex items-center justify-center text-[var(--primary)] group-hover:bg-[var(--primary)] group-hover:text-white transition">
+                          <Icon size={26} />
+                        </div>
+                        <span className="text-sm font-bold text-[var(--text-primary)]">{lt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Build your <span className="text-[var(--primary)] font-semibold">{guidedLendingTypeConfig?.label}</span> search
+                  </p>
+                  <button onClick={resetGuidedSearch} className="text-xs font-semibold text-[var(--primary)] hover:underline mt-0.5">
+                    Change lending type
+                  </button>
+                </div>
+
+                {!guidedLendingTypeConfig?.caseTypes && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-800">
+                    No lenders in the Knowledge Bank are specifically tagged for {guidedLendingTypeConfig?.label} yet — results below aren&apos;t filtered by lending type. Refine using the criteria below, or check with lenders directly.
+                  </div>
+                )}
+
+                {/* Search / Browse / Review sub-tabs */}
+                <div className="flex items-center gap-1 p-1 bg-[var(--bg)] rounded-xl border border-[var(--border)] w-fit">
+                  {([
+                    { id: "search" as GuidedSubTab, label: "Search Criteria", icon: Search },
+                    { id: "browse" as GuidedSubTab, label: "Browse Criteria", icon: ListChecks },
+                    { id: "review" as GuidedSubTab, label: `Review your case${guidedCriteria.length ? ` (${guidedCriteria.length})` : ""}`, icon: ShoppingCart },
+                  ]).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      onClick={() => setGuidedSubTab(id)}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                        guidedSubTab === id
+                          ? "bg-white text-[var(--primary)] shadow-sm border border-[var(--border)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Icon size={14} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border)] bg-white p-5">
+                  {guidedSubTab === "search" && (
+                    <div className="space-y-3">
+                      <input
+                        value={guidedQuery}
+                        onChange={(e) => setGuidedQuery(e.target.value)}
+                        placeholder="Start typing a criteria category name…"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-sm focus:border-[var(--primary)] outline-none"
+                      />
+                      {guidedQuery.trim() && (
+                        <div className="space-y-1 max-h-96 overflow-y-auto">
+                          {CRITERIA_CATEGORIES.flatMap((cat) =>
+                            cat.options
+                              .filter((opt) => `${cat.label} ${opt.label}`.toLowerCase().includes(guidedQuery.toLowerCase()))
+                              .map((opt) => ({ cat, opt }))
+                          ).map(({ cat, opt }) => {
+                            const added = guidedCriteria.some((c) => c.key === `${cat.id}:${opt.id}`);
+                            return (
+                              <div key={`${cat.id}:${opt.id}`} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg hover:bg-[var(--bg)]">
+                                <div>
+                                  <div className="text-[10px] text-[var(--text-muted)] font-bold uppercase tracking-wide">{cat.label}</div>
+                                  <div className="text-sm text-[var(--text-primary)]">{opt.label}</div>
+                                </div>
+                                <button
+                                  disabled={added}
+                                  onClick={() => addGuidedCriterion(cat, opt)}
+                                  className={`shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg border transition ${
+                                    added
+                                      ? "bg-gray-100 text-gray-400 border-gray-200"
+                                      : "bg-[var(--primary)] text-white border-[var(--primary)] hover:bg-[var(--primary-dark)]"
+                                  }`}
+                                >
+                                  {added ? "Added" : "Add"}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {guidedSubTab === "browse" && (
+                    <div className="grid grid-cols-2 gap-6">
+                      <div>
+                        <div className="flex items-center gap-2 mb-3">
+                          <span className="w-5 h-5 rounded-full bg-[var(--primary)] text-white text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+                          <span className="text-sm font-bold text-[var(--text-primary)]">Select a Criteria Category</span>
+                        </div>
+                        <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+                          {CRITERIA_CATEGORIES.map((cat) => (
+                            <button
+                              key={cat.id}
+                              onClick={() => setGuidedCategory(cat.id)}
+                              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-semibold transition ${
+                                guidedCategory === cat.id
+                                  ? "bg-[var(--primary)] text-white"
+                                  : "bg-[var(--bg)] text-[var(--text-secondary)] hover:bg-[var(--primary-light)] hover:text-[var(--primary)]"
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 mb-3">
+                          <span className="w-5 h-5 rounded-full bg-[var(--primary)] text-white text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+                          <span className="text-sm font-bold text-[var(--text-primary)]">Add Criteria to your case</span>
+                        </div>
+                        {!guidedCategory ? (
+                          <p className="text-sm text-[var(--text-muted)]">Click a criteria category to view options.</p>
+                        ) : (
+                          <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+                            {(() => {
+                              const cat = CRITERIA_CATEGORIES.find((c) => c.id === guidedCategory);
+                              if (!cat) return null;
+                              return cat.options.map((opt) => {
+                                const added = guidedCriteria.some((c) => c.key === `${cat.id}:${opt.id}`);
+                                return (
+                                  <div key={opt.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg hover:bg-[var(--bg)]">
+                                    <span className="text-sm text-[var(--text-primary)]">{opt.label}</span>
+                                    <button
+                                      disabled={added}
+                                      onClick={() => addGuidedCriterion(cat, opt)}
+                                      className={`shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg border transition ${
+                                        added
+                                          ? "bg-gray-100 text-gray-400 border-gray-200"
+                                          : "bg-[var(--primary)] text-white border-[var(--primary)] hover:bg-[var(--primary-dark)]"
+                                      }`}
+                                    >
+                                      {added ? "Added" : "Add"}
+                                    </button>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {guidedSubTab === "review" && (
+                    <div className="space-y-4">
+                      {guidedCriteria.length === 0 ? (
+                        <p className="text-sm text-[var(--text-muted)]">No criteria added yet — use Search Criteria or Browse Criteria to build your case.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {guidedCriteria.map((c) => (
+                            <div key={c.key} className="flex items-start gap-3 px-3 py-2.5 rounded-lg bg-[var(--bg)]">
+                              <button onClick={() => removeGuidedCriterion(c.key)} className="text-[var(--text-muted)] hover:text-red-600 transition shrink-0 mt-0.5">
+                                <Trash2 size={15} />
+                              </button>
+                              <div>
+                                <div className="text-[10px] font-bold text-[var(--primary)] uppercase tracking-wide">{c.categoryLabel}</div>
+                                <div className="text-sm text-[var(--text-primary)]">{c.label}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <button
+                        onClick={() => setGuidedSearched(true)}
+                        disabled={guidedCriteria.length === 0}
+                        className="rounded-xl bg-[var(--primary)] text-white px-6 py-3 text-sm font-bold hover:bg-[var(--primary-dark)] disabled:opacity-40 transition flex items-center gap-2"
+                      >
+                        <Search size={14} /> Search Knowledge Bank
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Results */}
+                {guidedSearched && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                        Results for {guidedLendingTypeConfig?.label} ({guidedResults.length} lenders)
+                      </h3>
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {guidedResults.filter((r) => r.allPass).length} match every criterion
+                      </span>
+                    </div>
+                    {guidedResults.length === 0 ? (
+                      <EmptyState icon="🔍" title="No lenders" description="No lenders fall under this lending type yet." />
+                    ) : (
+                      <div className="rounded-2xl border border-[var(--border)] overflow-hidden">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="bg-[var(--bg)] border-b border-[var(--border)]">
+                                <th className="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Lender</th>
+                                {guidedCriteria.map((c) => (
+                                  <th key={c.key} className="px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)] text-center max-w-[140px]">
+                                    {c.label}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {guidedResults.map(({ lender, checks, allPass }) => (
+                                <tr
+                                  key={lender.id}
+                                  onClick={() => setDrawerLender(lender)}
+                                  className={`border-b border-[var(--border)] hover:bg-[var(--primary-light)] cursor-pointer transition-colors ${allPass && guidedCriteria.length > 0 ? "bg-emerald-50" : ""}`}
+                                >
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-2.5">
+                                      <LenderLogo id={lender.id} name={lender.name} size={28} />
+                                      <div>
+                                        <div className="font-semibold text-[var(--text-primary)]">{lender.name}</div>
+                                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${CATEGORY_PILL[lender.category]}`}>
+                                          {humanize(lender.category)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  {checks.map(({ criterion, pass }) => (
+                                    <td key={criterion.key} className="px-3 py-3 text-center">
+                                      {pass ? (
+                                        <CheckCircle2 size={16} className="text-emerald-500 inline" />
+                                      ) : (
+                                        <XCircle size={16} className="text-red-400 inline" />
+                                      )}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── AI SEARCH TAB ── */}
         {tab === "search" && (

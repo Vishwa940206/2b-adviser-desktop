@@ -151,7 +151,7 @@ export default function LenderMatchPage() {
     <>
       <PageHeader
         title="Lender Match"
-        subtitle="AI ranks 30 UK lenders against this client's application"
+        subtitle={`AI ranks ${LENDERS.length} UK lenders against this client's application`}
       />
       <div className="p-6 grid grid-cols-3 gap-6">
         <section className="col-span-2 space-y-5">
@@ -310,7 +310,7 @@ export default function LenderMatchPage() {
               className="w-full rounded-xl bg-gradient-to-r from-[var(--primary)] to-[var(--primary-dark)] text-white py-3.5 font-bold hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 shadow-md shadow-[var(--primary)]/30 transition"
             >
               <Sparkles size={18} />
-              {suggestion.loading ? "Analysing 30 lenders…" : "Get AI Lender Match"}
+              {suggestion.loading ? `Analysing ${LENDERS.length} lenders…` : "Get AI Lender Match"}
             </button>
 
             {!caseType && (
