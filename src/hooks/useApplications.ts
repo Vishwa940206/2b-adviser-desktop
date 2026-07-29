@@ -137,6 +137,16 @@ export async function rejectApplication(id: string, notes?: string): Promise<voi
   });
 }
 
+export async function markDocumentRequestSent(id: string): Promise<string> {
+  const sentAt = new Date().toISOString();
+  const { error } = await supabase
+    .from("b2b_applications")
+    .update({ document_request_sent_at: sentAt })
+    .eq("id", id);
+  if (error) throw error;
+  return sentAt;
+}
+
 export async function signedUrlForDocument(storagePath: string, expiresIn = 300): Promise<string> {
   const { data, error } = await supabase.storage
     .from("application-uploads")

@@ -1,19 +1,24 @@
 "use client";
 
+import { ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { DocumentRequestCard } from "@/components/DocumentRequestCard";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { Spinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
+import { docTypeLabel } from "@/data/requiredDocuments";
 import {
   approveApplication,
+  markDocumentRequestSent,
   rejectApplication,
   signedUrlForDocument,
   useApplication,
 } from "@/hooks/useApplications";
+import { useUser } from "@/hooks/useUser";
 import { formatCurrencyGBP, formatLongDate, humanizeEnum } from "@/lib/format";
 import type { ApplicationDocument } from "@/types/database";
 
@@ -21,6 +26,7 @@ export default function ApplicationDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { data, docs, loading, refresh } = useApplication(params.id ?? null);
+  const { email: adviserEmail, fullName: adviserName } = useUser();
   const [busy, setBusy] = useState(false);
 
   const onApprove = async () => {
@@ -138,12 +144,17 @@ export default function ApplicationDetailPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                {docs.map((d) => (
+                {docs.filter((d) => d.ai_classified_type !== "selfie").map((d) => (
                   <DocumentRow key={d.id} doc={d} />
                 ))}
               </div>
             )}
           </Panel>
+
+          {(() => {
+            const selfie = docs.find((d) => d.ai_classified_type === "selfie");
+            return selfie ? <IdentityCheckPanel doc={selfie} /> : null;
+          })()}
         </section>
 
         <aside className="space-y-4">
@@ -169,15 +180,26 @@ export default function ApplicationDetailPage() {
               </button>
             </div>
           ) : data.status === "approved" ? (
-            <Link
-              href={`/lender-match?applicationId=${data.id}${data.client_id ? `&clientId=${data.client_id}` : ""}`}
-              className="block rounded-2xl bg-[var(--primary)] text-white p-5 hover:bg-[var(--primary-dark)] transition"
-            >
-              <div className="font-bold">Continue to Lender Match →</div>
-              <p className="text-sm text-white/85 mt-1">
-                AI ranks lenders for this client and composes the submission email.
-              </p>
-            </Link>
+            <>
+              <Link
+                href={`/lender-match?applicationId=${data.id}${data.client_id ? `&clientId=${data.client_id}` : ""}`}
+                className="block rounded-2xl bg-[var(--primary)] text-white p-5 hover:bg-[var(--primary-dark)] transition"
+              >
+                <div className="font-bold">Continue to Lender Match →</div>
+                <p className="text-sm text-white/85 mt-1">
+                  AI ranks lenders for this client and composes the submission email.
+                </p>
+              </Link>
+              <DocumentRequestCard
+                app={data}
+                adviserEmail={adviserEmail}
+                adviserName={adviserName}
+                docCount={docs.length}
+                sent={data.document_request_sent_at != null}
+                onSend={() => markDocumentRequestSent(data.id).then(refresh)}
+                compact
+              />
+            </>
           ) : (
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--text-secondary)]">
               This application was rejected on{" "}
@@ -201,6 +223,44 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+function IdentityCheckPanel({ doc }: { doc: ApplicationDocument }) {
+  const open = async () => {
+    try {
+      const url = await signedUrlForDocument(doc.storage_path);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      alert("Couldn't open: " + (e instanceof Error ? e.message : "Unknown"));
+    }
+  };
+  const confidence = doc.ai_confidence != null ? Math.round(doc.ai_confidence * 100) : null;
+
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+      <div className="flex items-center gap-2 mb-2">
+        <ShieldAlert size={15} className="text-amber-700" />
+        <h2 className="text-sm font-bold text-amber-900">Identity check (AI-assisted, not certified)</h2>
+      </div>
+      <p className="text-xs text-amber-800 mb-3">
+        This compares the client&apos;s selfie against their uploaded ID photo using AI. It is not a certified
+        biometric verification — use your own judgement, or a dedicated KYC provider, for anything regulatory.
+      </p>
+      <div className="rounded-xl bg-white border border-amber-200 p-3 space-y-2">
+        <div className="text-sm text-[var(--text-primary)]">
+          {doc.ai_summary || "No comparison notes available."}
+        </div>
+        {confidence != null && (
+          <div className="text-xs text-[var(--text-secondary)]">
+            AI plausibility score: <strong>{confidence}%</strong>
+          </div>
+        )}
+        <button onClick={open} className="text-xs font-semibold text-[var(--primary)] hover:underline">
+          View selfie ↗
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function DocumentRow({ doc }: { doc: ApplicationDocument }) {
   const open = async () => {
     try {
@@ -210,7 +270,7 @@ function DocumentRow({ doc }: { doc: ApplicationDocument }) {
       alert("Couldn't open: " + (e instanceof Error ? e.message : "Unknown"));
     }
   };
-  const classified = doc.ai_classified_type ? humanizeEnum(doc.ai_classified_type) : "Pending";
+  const classified = docTypeLabel(doc.ai_classified_type);
   return (
     <button
       onClick={open}

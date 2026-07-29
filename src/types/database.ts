@@ -35,9 +35,14 @@ export type CommunicationType = "email" | "sms" | "note" | "call";
 export type ApplicationStatus = "submitted" | "under_review" | "approved" | "rejected";
 export type AppDocClassifiedType =
   | "id"
+  | "proof_of_address"
   | "payslip"
   | "bank_statement"
-  | "proof_of_address"
+  | "sa302"
+  | "tax_year_overview"
+  | "credit_file"
+  | "contract"
+  | "selfie"
   | "policy"
   | "other"
   | "unknown";
@@ -175,6 +180,7 @@ export interface B2BApplication {
   reviewer_notes: string | null;
   approved_at: string | null;
   rejected_at: string | null;
+  document_request_sent_at: string | null;
   submitted_at: string;
   updated_at: string;
 }
@@ -220,7 +226,8 @@ export type NotificationType =
   | "new_application"
   | "application_status"
   | "document_uploaded"
-  | "rate_change";
+  | "rate_change"
+  | "whatsapp_lead";
 
 export interface Notification {
   id: string;
@@ -231,4 +238,14 @@ export interface Notification {
   link: string | null;
   read_at: string | null;
   created_at: string;
+}
+
+export interface WhatsAppLead {
+  id: string;
+  phone_number: string;
+  display_name: string | null;
+  last_message: string | null;
+  message_count: number;
+  first_seen_at: string;
+  last_message_at: string;
 }

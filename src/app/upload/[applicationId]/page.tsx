@@ -1,39 +1,10 @@
 "use client";
 
-import { CheckCircle2, FileText, Loader2, Upload, X } from "lucide-react";
+import { Camera, CheckCircle2, FileText, Loader2, ShieldCheck, Upload, X } from "lucide-react";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 
-const EMPLOYED_DOCS = [
-  "Passport or Government-issued Photo ID",
-  "Proof of Address (utility bill or bank letter, last 3 months)",
-  "Latest 3 Months Payslips",
-  "Last 3 Months Bank Statements (salary account)",
-  "Credit File (Experian / Equifax / TransUnion)",
-];
-
-const SELF_EMPLOYED_DOCS = [
-  "Passport or Government-issued Photo ID",
-  "Proof of Address (utility bill or bank letter, last 3 months)",
-  "Last 3 Months Business Bank Statements",
-  "SA302 for Last 2 Years",
-  "Tax Year Overview (TYO) for Last 2 Years",
-  "Credit File (Experian / Equifax / TransUnion)",
-];
-
-const CONTRACTOR_DOCS = [
-  "Passport or Government-issued Photo ID",
-  "Proof of Address (utility bill or bank letter, last 3 months)",
-  "Current Contract (and previous if within 3 months of renewal)",
-  "Last 3 Months Bank Statements",
-  "Credit File (Experian / Equifax / TransUnion)",
-];
-
-function getDocList(employment: string | null): string[] {
-  const e = (employment ?? "").toLowerCase();
-  if (e === "self_employed" || e === "self-employed") return SELF_EMPLOYED_DOCS;
-  if (e === "contractor") return CONTRACTOR_DOCS;
-  return EMPLOYED_DOCS;
-}
+import { getRequiredDocs } from "@/data/requiredDocuments";
+import type { AppDocClassifiedType } from "@/types/database";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,6 +26,7 @@ interface UploadedDoc {
   size_bytes: number | null;
   status: string;
   uploaded_at: string;
+  ai_classified_type: AppDocClassifiedType | null;
 }
 
 interface AppInfo {
@@ -83,7 +55,9 @@ export default function UploadPage({
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>([]);
   const [queue, setQueue] = useState<FileEntry[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [selfieState, setSelfieState] = useState<"idle" | "uploading" | "done" | "error">("idle");
   const inputRef = useRef<HTMLInputElement>(null);
+  const selfieInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch(`/api/upload?applicationId=${applicationId}`)
@@ -91,7 +65,9 @@ export default function UploadPage({
       .then((data) => {
         if (data.error) { setNotFound(true); return; }
         setAppInfo(data as AppInfo);
-        setUploadedDocs(data.documents ?? []);
+        const docs = (data.documents ?? []) as UploadedDoc[];
+        setUploadedDocs(docs);
+        if (docs.some((d) => d.ai_classified_type === "selfie")) setSelfieState("done");
       })
       .catch(() => setNotFound(true));
   }, [applicationId]);
@@ -168,6 +144,33 @@ export default function UploadPage({
     queue.filter((f) => f.state === "pending").forEach(uploadFile);
   };
 
+  const uploadSelfie = async (file: File) => {
+    setSelfieState("uploading");
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("applicationId", applicationId);
+    formData.append("kind", "selfie");
+
+    try {
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const json = await res.json() as { ok?: boolean; error?: string; document?: UploadedDoc };
+      if (!res.ok || json.error) {
+        setSelfieState("error");
+        return;
+      }
+      if (json.document) setUploadedDocs((prev) => [json.document!, ...prev]);
+      setSelfieState("done");
+    } catch {
+      setSelfieState("error");
+    }
+  };
+
+  const onSelfieInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) uploadSelfie(file);
+  };
+
   const pendingCount = queue.filter((f) => f.state === "pending").length;
   const uploadingCount = queue.filter((f) => f.state === "uploading").length;
 
@@ -193,7 +196,10 @@ export default function UploadPage({
     );
   }
 
-  const docList = getDocList(appInfo.employment);
+  const docList = getRequiredDocs(appInfo.employment);
+  const matchedTypes = new Set(uploadedDocs.map((d) => d.ai_classified_type).filter(Boolean));
+  const allDocsMatched = docList.every((d) => matchedTypes.has(d.type));
+  const hasSelfie = uploadedDocs.some((d) => d.ai_classified_type === "selfie");
 
   return (
     <div className="min-h-screen bg-gray-50 py-10 px-4">
@@ -223,17 +229,17 @@ export default function UploadPage({
             <h2 className="font-bold text-sm text-gray-900">Documents you need to provide</h2>
           </div>
           <ul className="px-5 py-4 space-y-2.5">
-            {docList.map((doc, i) => {
-              const uploaded = uploadedDocs.length > i;
+            {docList.map((doc) => {
+              const uploaded = matchedTypes.has(doc.type);
               return (
-                <li key={i} className="flex items-start gap-3">
+                <li key={doc.type} className="flex items-start gap-3">
                   {uploaded ? (
                     <CheckCircle2 size={16} className="text-green-500 shrink-0 mt-0.5" />
                   ) : (
                     <span className="w-4 h-4 rounded-full border-2 border-gray-300 shrink-0 mt-0.5" />
                   )}
                   <span className={`text-sm ${uploaded ? "text-green-700 line-through" : "text-gray-700"}`}>
-                    {doc}
+                    {doc.label}
                   </span>
                 </li>
               );
@@ -368,6 +374,60 @@ export default function UploadPage({
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {/* Selfie / identity check — only once every required document is in */}
+        {allDocsMatched && (
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-2">
+              <ShieldCheck size={15} className="text-indigo-600" />
+              <h2 className="font-bold text-sm text-gray-900">One last step — confirm it&apos;s you</h2>
+            </div>
+            <div className="px-5 py-5">
+              {hasSelfie || selfieState === "done" ? (
+                <div className="flex items-center gap-3 text-green-700">
+                  <CheckCircle2 size={20} className="shrink-0" />
+                  <p className="text-sm font-medium">
+                    Selfie received — thanks! Your adviser will review your documents.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Take a quick selfie so your adviser can confirm it matches your ID document.
+                  </p>
+                  <button
+                    onClick={() => selfieInputRef.current?.click()}
+                    disabled={selfieState === "uploading"}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition py-8 disabled:opacity-60"
+                  >
+                    {selfieState === "uploading" ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin text-indigo-600" />
+                        <span className="text-sm font-semibold text-gray-700">Uploading…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera size={18} className="text-indigo-600" />
+                        <span className="text-sm font-semibold text-gray-700">Take or upload a selfie</span>
+                      </>
+                    )}
+                  </button>
+                  {selfieState === "error" && (
+                    <p className="text-xs text-red-500 mt-2 text-center">Couldn&apos;t upload — please try again.</p>
+                  )}
+                  <input
+                    ref={selfieInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    onChange={onSelfieInputChange}
+                    className="hidden"
+                  />
+                </>
+              )}
+            </div>
           </div>
         )}
 
