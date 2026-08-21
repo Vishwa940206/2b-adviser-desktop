@@ -8,8 +8,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Factory,
   GitCompare,
+  Globe,
   Hammer,
   HardHat,
   Home,
@@ -19,6 +21,7 @@ import {
   ListChecks,
   type LucideIcon,
   MessageSquare,
+  Radio,
   Search,
   ShoppingCart,
   SlidersHorizontal,
@@ -698,7 +701,19 @@ function ComparePanel({ lenders, onClose }: { lenders: Lender[]; onClose: () => 
 
 // ── Main page ──────────────────────────────────────────────────────────────────
 
-type Tab = "guided" | "search" | "directory" | "rates";
+type Tab = "guided" | "search" | "live" | "directory" | "rates";
+
+interface LiveCitation {
+  url: string;
+  title: string;
+}
+interface LiveChatEntry {
+  query: string;
+  lenderName: string | null;
+  answer: string;
+  citations: LiveCitation[];
+  searchedQueries: string[];
+}
 type GuidedSubTab = "search" | "browse" | "review";
 
 export default function KnowledgeBankPage() {
@@ -715,6 +730,44 @@ export default function KnowledgeBankPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  // Live Lookup (web-connected chat)
+  const [liveQuery, setLiveQuery] = useState("");
+  const [liveLenderId, setLiveLenderId] = useState("");
+  const [liveHistory, setLiveHistory] = useState<LiveChatEntry[]>([]);
+  const [liveSearching, setLiveSearching] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const liveChatBottomRef = useRef<HTMLDivElement>(null);
+
+  const runLiveSearch = async (q: string) => {
+    if (!q.trim()) return;
+    setLiveSearching(true);
+    setLiveError(null);
+    try {
+      const res = await fetch("/api/knowledge-bank/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q, lenderId: liveLenderId || null }),
+      });
+      const data = await res.json() as { answer?: string; citations?: LiveCitation[]; searchedQueries?: string[]; error?: string };
+      if (!res.ok || data.error) throw new Error(data.error ?? "Live search failed");
+      const lenderName = liveLenderId ? (LENDERS.find((l) => l.id === liveLenderId)?.name ?? null) : null;
+      setLiveHistory((h) => [...h, {
+        query: q,
+        lenderName,
+        answer: data.answer ?? "",
+        citations: data.citations ?? [],
+        searchedQueries: data.searchedQueries ?? [],
+      }]);
+      setLiveQuery("");
+      setTimeout(() => liveChatBottomRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
+    } catch (e) {
+      setLiveError(e instanceof Error ? e.message : "Live search failed");
+    } finally {
+      setLiveSearching(false);
+    }
+  };
+  const onLiveSubmit = (e: React.FormEvent) => { e.preventDefault(); runLiveSearch(liveQuery); };
 
   // Compare mode
   const [compareMode, setCompareMode] = useState(false);
@@ -853,6 +906,7 @@ export default function KnowledgeBankPage() {
             {([
               { id: "guided" as Tab, label: "Criteria Search", icon: SlidersHorizontal },
               { id: "search" as Tab, label: "AI Search", icon: MessageSquare },
+              { id: "live" as Tab, label: "Live Lookup", icon: Globe },
               { id: "directory" as Tab, label: "All Lenders", icon: BookOpen },
               { id: "rates" as Tab, label: "Rate Table", icon: Table2 },
             ]).map(({ id, label, icon: Icon }) => (
@@ -1301,6 +1355,135 @@ export default function KnowledgeBankPage() {
                     className="rounded-xl bg-[var(--primary)] text-white px-5 py-2.5 text-sm font-bold hover:bg-[var(--primary-dark)] disabled:opacity-50 transition shrink-0"
                   >
                     {searching ? "…" : "Ask"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── LIVE LOOKUP TAB ── */}
+        {tab === "live" && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 flex items-center gap-2">
+              <Radio size={13} className="text-red-500 shrink-0" />
+              <p className="text-xs text-red-800">
+                <strong>Live</strong> — this searches the web in real time (unlike AI Search, which only knows the {LENDERS.length} lenders in this Knowledge Bank). Good for current rates or recent criteria changes. Always double-check figures on your sourcing system before quoting a client.
+              </p>
+            </div>
+
+            {liveHistory.length === 0 && !liveSearching && (
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)] mb-2">Try asking</p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    "What's HSBC's current 2-year and 5-year fixed rate?",
+                    "Has Skipton changed its self-employed criteria recently?",
+                    "Is Together still lending on bridging finance?",
+                    "What's the latest Bank of England base rate?",
+                  ].map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => { setLiveQuery(q); runLiveSearch(q); }}
+                      className="text-xs px-3 py-1.5 rounded-full border border-[var(--border)] bg-white text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition font-medium"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {liveHistory.length > 0 && (
+              <div className="space-y-6">
+                {liveHistory.map((entry, idx) => (
+                  <div key={idx} className="space-y-3">
+                    <div className="flex justify-end">
+                      <div className="max-w-lg">
+                        {entry.lenderName && (
+                          <div className="text-right mb-1">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                              {entry.lenderName}
+                            </span>
+                          </div>
+                        )}
+                        <div className="bg-[var(--primary)] text-white text-sm font-medium px-4 py-2.5 rounded-2xl rounded-tr-sm">
+                          {entry.query}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-red-200 bg-red-50/40 p-5 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Globe size={13} className="text-red-500" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-red-600">Live web search</span>
+                      </div>
+                      <p className="text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">{entry.answer}</p>
+
+                      {entry.citations.length > 0 && (
+                        <div className="pt-2 border-t border-red-200/60 space-y-1.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Sources</p>
+                          {entry.citations.map((c) => (
+                            <a
+                              key={c.url}
+                              href={c.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-1.5 text-xs text-[var(--primary)] hover:underline truncate"
+                            >
+                              <ExternalLink size={11} className="shrink-0" />
+                              <span className="truncate">{c.title}</span>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                <div ref={liveChatBottomRef} />
+              </div>
+            )}
+
+            {liveSearching && (
+              <div className="space-y-3 animate-pulse">
+                <div className="h-5 w-64 bg-[var(--bg)] rounded-full ml-auto" />
+                <div className="h-28 rounded-2xl bg-red-50" />
+              </div>
+            )}
+
+            {liveError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{liveError}</div>
+            )}
+
+            <div className={`${liveHistory.length > 0 ? "sticky bottom-4" : ""}`}>
+              <form onSubmit={onLiveSubmit} className="bg-white rounded-2xl border border-[var(--border)] shadow-lg overflow-hidden">
+                <div className="px-3 pt-2.5 pb-1.5 flex items-center gap-2 border-b border-[var(--border)]">
+                  <Globe size={13} className="text-[var(--text-muted)] shrink-0" />
+                  <select
+                    value={liveLenderId}
+                    onChange={(e) => setLiveLenderId(e.target.value)}
+                    className="text-xs bg-transparent text-[var(--text-secondary)] outline-none py-1"
+                  >
+                    <option value="">Any lender / general question</option>
+                    {[...LENDERS].sort((a, b) => a.name.localeCompare(b.name)).map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2 p-2">
+                  <Search size={15} className="text-[var(--text-muted)] ml-2 shrink-0" />
+                  <input
+                    value={liveQuery}
+                    onChange={(e) => setLiveQuery(e.target.value)}
+                    placeholder={liveLenderId ? "Ask something about this lender…" : "Ask anything — searches the live web…"}
+                    className="flex-1 py-2.5 text-sm bg-transparent focus:outline-none placeholder:text-[var(--text-muted)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={liveSearching || !liveQuery.trim()}
+                    className="rounded-xl bg-red-500 text-white px-5 py-2.5 text-sm font-bold hover:bg-red-600 disabled:opacity-50 transition shrink-0"
+                  >
+                    {liveSearching ? "…" : "Search"}
                   </button>
                 </div>
               </form>
