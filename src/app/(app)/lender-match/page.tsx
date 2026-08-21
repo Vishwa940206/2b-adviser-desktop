@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { LENDERS, type CaseType } from "@/data/lenders";
-import { useApplication } from "@/hooks/useApplications";
+import { useApplication, useLatestApplicationForClient } from "@/hooks/useApplications";
 import { useClient, useClients } from "@/hooks/useClients";
 import { useLenderSuggestion } from "@/hooks/useLenderSuggestion";
 import { useMortgageRates } from "@/hooks/useMortgageRates";
@@ -48,7 +48,11 @@ export default function LenderMatchPage() {
   const { data: clients } = useClients();
   const [clientId, setClientId] = useState<string | null>(initialClientId);
   const { data: selectedClient } = useClient(clientId);
-  const { data: app } = useApplication(initialApplicationId);
+  const { data: linkedApp } = useApplication(initialApplicationId);
+  // When a client is picked directly (not via a specific application link),
+  // fall back to their most recent application on file for autofill.
+  const { data: clientLatestApp } = useLatestApplicationForClient(initialApplicationId ? null : clientId);
+  const app = linkedApp ?? clientLatestApp;
 
   const [income, setIncome] = useState("");
   const [loanAmount, setLoanAmount] = useState("");
@@ -59,7 +63,7 @@ export default function LenderMatchPage() {
   const [caseType, setCaseType] = useState<CaseType | "">("");
   const [isFirstTimeBuyer, setIsFirstTimeBuyer] = useState(false);
   const [propertyType, setPropertyType] = useState("");
-  const [prefilled, setPrefilled] = useState(false);
+  const [prefilledAppId, setPrefilledAppId] = useState<string | null>(null);
 
   const suggestion = useLenderSuggestion();
 
@@ -68,9 +72,12 @@ export default function LenderMatchPage() {
   const { rates } = useMortgageRates();
   const liveLenders = useMemo(() => applyLiveMarketOffset(LENDERS, rates), [rates]);
 
-  // Autofill from linked B2B application
+  // Autofill from the linked B2B application, or (if the adviser picked a
+  // client directly) that client's most recent application. Keyed off the
+  // application's own id rather than a one-shot flag, so switching to a
+  // different client re-fills instead of silently staying blank.
   useEffect(() => {
-    if (app && !prefilled) {
+    if (app && app.id !== prefilledAppId) {
       if (app.annual_income != null) setIncome(String(app.annual_income));
       if (app.loan_amount != null) setLoanAmount(String(app.loan_amount));
       if (app.property_value != null) setPropertyValue(String(app.property_value));
@@ -92,9 +99,9 @@ export default function LenderMatchPage() {
       if (payload.property_type) setPropertyType(String(payload.property_type));
       if (payload.intent && !payload.case_type) setIntent(String(payload.intent));
 
-      setPrefilled(true);
+      setPrefilledAppId(app.id);
     }
-  }, [app, prefilled, clientId]);
+  }, [app, prefilledAppId, clientId]);
 
   useEffect(() => {
     if (initialClientId && !clientId) setClientId(initialClientId);

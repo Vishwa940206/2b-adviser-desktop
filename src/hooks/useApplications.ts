@@ -77,6 +77,34 @@ export function useApplication(id: string | null) {
   return { data, docs, loading, error, refresh };
 }
 
+/** Most recent application on file for a client — used to autofill forms (e.g. Lender Match) when a client is picked directly rather than arriving via a specific application link. */
+export function useLatestApplicationForClient(clientId: string | null) {
+  const { id: adviserId, loading: authLoading } = useUser();
+  const [data, setData] = useState<B2BApplication | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!clientId || authLoading || !adviserId) {
+      setData(null);
+      return;
+    }
+    setLoading(true);
+    supabase
+      .from("b2b_applications")
+      .select("*")
+      .eq("client_id", clientId)
+      .order("submitted_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data: row }) => {
+        setData((row as B2BApplication) ?? null);
+        setLoading(false);
+      });
+  }, [clientId, adviserId, authLoading]);
+
+  return { data, loading };
+}
+
 export async function approveApplication(app: B2BApplication): Promise<{ clientId: string }> {
   let clientId = app.client_id;
   if (!clientId) {
