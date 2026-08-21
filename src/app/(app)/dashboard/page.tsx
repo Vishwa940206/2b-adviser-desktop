@@ -2,7 +2,6 @@
 
 import {
   BarChart3,
-  Briefcase,
   CheckSquare,
   ChevronRight,
   Inbox,
@@ -34,56 +33,38 @@ export default function DashboardPage() {
   const { rates, loading: ratesLoading } = useMortgageRates();
   const displayName = fullName?.split(" ")[0] ?? email?.split("@")[0] ?? "Adviser";
 
-  const kpis = [
+  const hubNodes = [
     {
       label: "Applications",
-      value: stats.loading ? "—" : String(stats.newApplications),
-      hint: "New submissions via widget",
+      value: stats.loading ? "—" : `${stats.newApplications} new`,
       href: "/applications",
       Icon: Inbox,
-      iconBg: "bg-violet-100",
-      iconColor: "text-violet-600",
-      valueCls: "text-[var(--text-primary)]",
+      iconBg: "bg-[var(--primary-light)]",
+      iconColor: "text-[var(--primary)]",
     },
     {
-      label: "Active",
-      value: stats.loading ? "—" : String(stats.activeCases),
-      hint: "Currently in pipeline",
+      label: "Pipeline",
+      value: stats.loading ? "—" : `${formatCurrencyGBP(stats.pipelineValue)} active`,
       href: "/pipeline",
-      Icon: Briefcase,
+      Icon: TrendingUp,
       iconBg: "bg-blue-100",
       iconColor: "text-blue-600",
-      valueCls: "text-[var(--text-primary)]",
     },
     {
       label: "Tasks",
-      value: stats.loading ? "—" : String(stats.tasksDueToday),
-      hint: "Due today; action required",
+      value: stats.loading ? "—" : `${stats.tasksDueToday} due today`,
       href: "/pipeline",
       Icon: CheckSquare,
       iconBg: "bg-amber-100",
       iconColor: "text-amber-600",
-      valueCls: "text-[var(--text-primary)]",
-    },
-    {
-      label: "Pipeline",
-      value: stats.loading ? "—" : formatCurrencyGBP(stats.pipelineValue),
-      hint: "Total estimated value",
-      href: "/pipeline",
-      Icon: TrendingUp,
-      iconBg: "bg-emerald-100",
-      iconColor: "text-emerald-600",
-      valueCls: "text-[var(--text-primary)]",
     },
     {
       label: "WhatsApp",
-      value: stats.loading ? "—" : String(stats.whatsappLeads),
-      hint: "New leads this week",
+      value: stats.loading ? "—" : `${stats.whatsappLeads} leads this week`,
       href: "/whatsapp",
       Icon: MessageCircle,
       iconBg: "bg-green-100",
       iconColor: "text-green-600",
-      valueCls: "text-[var(--text-primary)]",
     },
   ];
 
@@ -108,33 +89,71 @@ export default function DashboardPage() {
 
       <div className="p-6 space-y-7">
 
-        {/* KPI row */}
-        <div className="grid grid-cols-5 gap-px rounded-2xl border border-[var(--border)] bg-[var(--border)] overflow-hidden">
-          {kpis.map((k) => {
-            const Icon = k.Icon;
-            return (
-              <Link
-                key={k.label}
-                href={k.href}
-                className="bg-white hover:bg-[var(--bg)] transition-colors p-5 flex flex-col gap-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div className={`w-9 h-9 rounded-xl ${k.iconBg} flex items-center justify-center`}>
-                    <Icon size={16} className={k.iconColor} />
-                  </div>
-                  <span className="text-[10px] font-bold tracking-widest uppercase text-[var(--text-muted)]">
-                    {k.label}
-                  </span>
+        {/* Connected workspace hero */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-8 shadow-[0_1px_2px_rgba(21,19,29,0.04)]">
+          <div className="absolute -top-16 -right-10 w-72 h-72 rounded-full bg-[var(--primary-light)] opacity-60 pointer-events-none" />
+          <div className="relative">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 mb-4">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
+              <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">One connected workspace</span>
+            </div>
+            <h2 className="font-heading text-2xl font-extrabold text-[var(--text-primary)] max-w-lg leading-tight">
+              Run your advice business from one calm place.
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] mt-2.5 max-w-lg leading-relaxed">
+              Leads, applications, documents and lender matching stay in sync — nothing chasing you from five different tabs.
+            </p>
+
+            <div className="grid grid-cols-5 gap-4 mt-8 items-center">
+              {hubNodes.slice(0, 2).map((n) => {
+                const Icon = n.Icon;
+                return (
+                  <Link
+                    key={n.label}
+                    href={n.href}
+                    className="card-hover flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-white p-3.5 shadow-[0_2px_8px_rgba(21,19,29,0.05)]"
+                  >
+                    <div className={`w-9 h-9 rounded-xl ${n.iconBg} flex items-center justify-center shrink-0`}>
+                      <Icon size={15} className={n.iconColor} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">{n.label}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">{n.value}</div>
+                    </div>
+                  </Link>
+                );
+              })}
+
+              <div className="flex flex-col items-center gap-2 px-2">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--primary-dark)] flex items-center justify-center shadow-[0_4px_10px_rgba(91,61,245,0.35)]">
+                  <span className="text-white font-black text-sm tracking-tight">MG</span>
                 </div>
-                <div>
-                  <div className={`font-heading text-3xl font-bold tabular ${k.valueCls}`}>
-                    {k.value}
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)] mt-1 font-medium">{k.hint}</div>
+                <div className="text-center">
+                  <div className="text-xs font-bold text-[var(--text-primary)]">MortgageGPT</div>
+                  <div className="text-[10px] text-[var(--text-muted)] mt-0.5">Live operations</div>
                 </div>
-              </Link>
-            );
-          })}
+              </div>
+
+              {hubNodes.slice(2, 4).map((n) => {
+                const Icon = n.Icon;
+                return (
+                  <Link
+                    key={n.label}
+                    href={n.href}
+                    className="card-hover flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-white p-3.5 shadow-[0_2px_8px_rgba(21,19,29,0.05)]"
+                  >
+                    <div className={`w-9 h-9 rounded-xl ${n.iconBg} flex items-center justify-center shrink-0`}>
+                      <Icon size={15} className={n.iconColor} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">{n.label}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">{n.value}</div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Market rates */}
@@ -157,7 +176,7 @@ export default function DashboardPage() {
             {rateCards.map((r) => (
               <div
                 key={r.label}
-                className={`rounded-2xl border p-4 ${
+                className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(21,19,29,0.04)] ${
                   r.highlight
                     ? "border-[var(--primary)]/25 bg-[var(--primary-light)]"
                     : r.warning
@@ -219,7 +238,7 @@ export default function DashboardPage() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="card-hover rounded-2xl border border-[var(--border)] bg-white p-5 flex flex-col gap-3 group"
+                  className="card-hover rounded-2xl border border-[var(--border)] bg-white p-5 flex flex-col gap-3 group shadow-[0_1px_2px_rgba(21,19,29,0.04)]"
                 >
                   <div className={`w-11 h-11 rounded-xl ${item.iconBg} flex items-center justify-center shadow-sm`}>
                     <Icon size={18} className="text-white" />
@@ -242,7 +261,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-2 gap-4">
           <Link
             href="/ai-tools"
-            className="card-hover rounded-2xl border border-[var(--primary)]/20 bg-[var(--primary-light)] p-5 flex items-center gap-4 group"
+            className="card-hover rounded-2xl border border-[var(--primary)]/20 bg-[var(--primary-light)] p-5 flex items-center gap-4 group shadow-[0_1px_2px_rgba(21,19,29,0.04)]"
           >
             <div className="w-11 h-11 rounded-xl bg-[var(--primary)] flex items-center justify-center shrink-0 shadow-md shadow-[var(--primary)]/30">
               <Sparkles size={18} className="text-white" />
@@ -256,7 +275,7 @@ export default function DashboardPage() {
 
           <Link
             href="/analytics"
-            className="card-hover rounded-2xl border border-[var(--border)] bg-white p-5 flex items-center gap-4 group"
+            className="card-hover rounded-2xl border border-[var(--border)] bg-white p-5 flex items-center gap-4 group shadow-[0_1px_2px_rgba(21,19,29,0.04)]"
           >
             <div className="w-11 h-11 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
               <BarChart3 size={18} className="text-emerald-600" />

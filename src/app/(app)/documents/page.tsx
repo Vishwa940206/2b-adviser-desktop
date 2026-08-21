@@ -9,28 +9,33 @@ import { Spinner } from "@/components/Spinner";
 import { supabase } from "@/lib/supabase";
 import { markDocumentRequestSent, useApplications } from "@/hooks/useApplications";
 import { useUser } from "@/hooks/useUser";
+import type { AppDocClassifiedType } from "@/types/database";
 
 export default function DocumentsPage() {
   const { data: applications, loading, error, refresh } = useApplications("all");
   const { email: adviserEmail, fullName: adviserName, id: adviserId } = useUser();
   const [search, setSearch] = useState("");
   const [docCounts, setDocCounts] = useState<Record<string, number>>({});
+  const [docTypes, setDocTypes] = useState<Record<string, (AppDocClassifiedType | null)[]>>({});
 
-  // Fetch document counts per application in one query
+  // Fetch document counts + classified types per application in one query
   useEffect(() => {
     if (!applications.length || !adviserId) return;
     const ids = applications.map((a) => a.id);
     supabase
       .from("application_documents")
-      .select("application_id")
+      .select("application_id, ai_classified_type")
       .in("application_id", ids)
       .then(({ data }) => {
         if (!data) return;
         const counts: Record<string, number> = {};
+        const types: Record<string, (AppDocClassifiedType | null)[]> = {};
         data.forEach((d) => {
           counts[d.application_id] = (counts[d.application_id] ?? 0) + 1;
+          (types[d.application_id] ??= []).push(d.ai_classified_type);
         });
         setDocCounts(counts);
+        setDocTypes(types);
       });
   }, [applications, adviserId]);
 
@@ -105,6 +110,7 @@ export default function DocumentsPage() {
                 adviserEmail={adviserEmail}
                 adviserName={adviserName}
                 docCount={docCounts[app.id] ?? 0}
+                receivedTypes={docTypes[app.id] ?? []}
                 sent={app.document_request_sent_at != null}
                 onSend={() => markDocumentRequestSent(app.id).then(refresh)}
               />

@@ -42,6 +42,13 @@ export function getRequiredDocLabels(employment: string | null): string[] {
   return getRequiredDocs(employment).map((d) => d.label);
 }
 
+/** How many of the required document types (by employment) have at least one matching classified upload. */
+export function countReceivedDocs(employment: string | null, classifiedTypes: (AppDocClassifiedType | null)[]): { received: number; total: number } {
+  const required = getRequiredDocs(employment);
+  const have = new Set(classifiedTypes.filter(Boolean));
+  return { received: required.filter((d) => have.has(d.type)).length, total: required.length };
+}
+
 const TYPE_LABELS: Record<AppDocClassifiedType, string> = {
   id: "Passport / ID",
   proof_of_address: "Proof of Address",

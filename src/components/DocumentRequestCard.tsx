@@ -1,9 +1,9 @@
 "use client";
 
-import { ExternalLink, Mail } from "lucide-react";
+import { Check, ExternalLink, Mail } from "lucide-react";
 
-import { getRequiredDocLabels } from "@/data/requiredDocuments";
-import type { B2BApplication } from "@/types/database";
+import { getRequiredDocs } from "@/data/requiredDocuments";
+import type { AppDocClassifiedType, B2BApplication } from "@/types/database";
 
 function formatEmployment(e: string | null): string {
   switch ((e ?? "").toLowerCase()) {
@@ -20,17 +20,20 @@ interface DocumentRequestCardProps {
   adviserEmail: string | null;
   adviserName: string | null;
   docCount?: number;
+  /** Classified type of each uploaded document, when known — drives the per-item checklist ticks. */
+  receivedTypes?: (AppDocClassifiedType | null)[];
   sent: boolean;
   onSend: () => void;
   /** Use in narrow containers (e.g. a sidebar) — stacks the header/footer instead of the wide-list horizontal layout. */
   compact?: boolean;
 }
 
-export function DocumentRequestCard({ app, adviserEmail, adviserName, docCount = 0, sent, onSend, compact = false }: DocumentRequestCardProps) {
-  const docs = getRequiredDocLabels(app.employment);
+export function DocumentRequestCard({ app, adviserEmail, adviserName, docCount = 0, receivedTypes = [], sent, onSend, compact = false }: DocumentRequestCardProps) {
+  const required = getRequiredDocs(app.employment);
+  const receivedSet = new Set(receivedTypes.filter(Boolean));
 
   const handleSend = () => {
-    const docList = docs.map((d, i) => `${i + 1}. ${d}`).join("\n");
+    const docList = required.map((d, i) => `${i + 1}. ${d.label}`).join("\n");
     const uploadLink = `${window.location.origin}/upload/${app.id}`;
     const subject = `Documents required — your mortgage application`;
     const body = [
@@ -102,14 +105,21 @@ export function DocumentRequestCard({ app, adviserEmail, adviserName, docCount =
           Documents required
         </p>
         <div className={`grid gap-x-8 gap-y-2 ${compact ? "grid-cols-1" : "grid-cols-2"}`}>
-          {docs.map((doc, i) => (
-            <div key={i} className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
-              <span className="text-[var(--primary)] shrink-0 mt-0.5 font-bold text-xs">
-                {i + 1}.
-              </span>
-              {doc}
-            </div>
-          ))}
+          {required.map((doc) => {
+            const done = receivedSet.has(doc.type);
+            return (
+              <div key={doc.type} className="flex items-start gap-2 text-sm">
+                {done ? (
+                  <Check size={14} strokeWidth={3} className="text-[var(--success)] shrink-0 mt-0.5" />
+                ) : (
+                  <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--border)] shrink-0 mt-0.5" />
+                )}
+                <span className={done ? "text-[var(--text-muted)] line-through" : "text-[var(--text-secondary)]"}>
+                  {doc.label}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
 

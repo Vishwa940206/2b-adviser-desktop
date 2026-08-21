@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldAlert } from "lucide-react";
+import { ArrowRight, CheckCircle2, Mail, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,7 +10,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { Spinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
-import { docTypeLabel } from "@/data/requiredDocuments";
+import { StepTracker, type TrackerStep } from "@/components/StepTracker";
+import { countReceivedDocs, docTypeLabel } from "@/data/requiredDocuments";
 import {
   approveApplication,
   markDocumentRequestSent,
@@ -97,6 +98,38 @@ export default function ApplicationDetailPage() {
     { label: "Intent", value: humanizeEnum(data.intent) },
   ];
 
+  const isApproved = data.status === "approved";
+  const isRejected = data.status === "rejected";
+  const firstName = data.applicant_full_name.split(" ")[0];
+  const { received, total } = countReceivedDocs(
+    data.employment,
+    docs.map((d) => d.ai_classified_type)
+  );
+  const docsComplete = isApproved && received >= total;
+
+  const steps: TrackerStep[] = [
+    {
+      id: "review",
+      label: "Review",
+      status: isApproved ? "completed" : "active",
+      subtext: isApproved
+        ? `Approved ${data.approved_at ? formatLongDate(data.approved_at) : ""}`
+        : "Awaiting your decision",
+    },
+    {
+      id: "documents",
+      label: "Documents",
+      status: !isApproved ? "locked" : docsComplete ? "completed" : "active",
+      subtext: !isApproved ? "Locked until approved" : `${received} of ${total} received`,
+    },
+    {
+      id: "lender-match",
+      label: "Lender Match",
+      status: docsComplete ? "active" : "locked",
+      subtext: docsComplete ? "Ready when you are" : !isApproved ? "Locked" : "Locked until documents are in",
+    },
+  ];
+
   return (
     <>
       <PageHeader
@@ -114,101 +147,144 @@ export default function ApplicationDetailPage() {
           </>
         }
       />
-      <div className="p-8 grid grid-cols-3 gap-6">
-        <section className="col-span-2 space-y-6">
-          <Panel title="Applicant details">
-            <div className="grid grid-cols-2 gap-x-6">
-              {fields.map((f) => (
-                <div key={f.label} className="py-2 border-b border-[var(--border)]">
-                  <div className="text-xs uppercase tracking-wide text-[var(--text-secondary)]">
-                    {f.label}
-                  </div>
-                  <div className="text-sm font-medium mt-1">{f.value}</div>
-                </div>
-              ))}
-            </div>
-            {data.credit_notes ? (
-              <div className="mt-4">
-                <div className="text-xs uppercase tracking-wide text-[var(--text-secondary)]">
-                  Credit notes
-                </div>
-                <p className="text-sm mt-1 whitespace-pre-wrap">{data.credit_notes}</p>
-              </div>
-            ) : null}
-          </Panel>
 
-          <Panel title={`Documents (${docs.length})`}>
-            {docs.length === 0 ? (
-              <div className="text-sm text-[var(--text-secondary)]">
-                No documents uploaded with this application.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {docs.filter((d) => d.ai_classified_type !== "selfie").map((d) => (
-                  <DocumentRow key={d.id} doc={d} />
+      <div className="p-8 space-y-5">
+        {!isRejected && <StepTracker steps={steps} />}
+
+        <div className="grid grid-cols-3 gap-6">
+          <section className="col-span-2 space-y-6">
+            <Panel title="Applicant details">
+              <div className="grid grid-cols-2 gap-x-6">
+                {fields.map((f) => (
+                  <div key={f.label} className="py-2 border-b border-[var(--border)]">
+                    <div className="text-xs uppercase tracking-wide text-[var(--text-secondary)]">
+                      {f.label}
+                    </div>
+                    <div className="text-sm font-medium mt-1">{f.value}</div>
+                  </div>
                 ))}
               </div>
-            )}
-          </Panel>
+              {data.credit_notes ? (
+                <div className="mt-4">
+                  <div className="text-xs uppercase tracking-wide text-[var(--text-secondary)]">
+                    Credit notes
+                  </div>
+                  <p className="text-sm mt-1 whitespace-pre-wrap">{data.credit_notes}</p>
+                </div>
+              ) : null}
+            </Panel>
 
-          {(() => {
-            const selfie = docs.find((d) => d.ai_classified_type === "selfie");
-            return selfie ? <IdentityCheckPanel doc={selfie} /> : null;
-          })()}
-        </section>
+            <Panel title={`Documents (${docs.length})`}>
+              {docs.length === 0 ? (
+                <div className="text-sm text-[var(--text-secondary)]">
+                  No documents uploaded with this application.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {docs.filter((d) => d.ai_classified_type !== "selfie").map((d) => (
+                    <DocumentRow key={d.id} doc={d} />
+                  ))}
+                </div>
+              )}
+            </Panel>
 
-        <aside className="space-y-4">
-          {(data.status === "submitted" || data.status === "under_review") ? (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
-              <div className="font-bold">Review</div>
-              <p className="text-sm text-[var(--text-secondary)]">
-                Approving creates a client profile and routes you to Lender Match.
-              </p>
-              <button
-                onClick={onApprove}
-                disabled={busy}
-                className="w-full rounded-lg bg-[var(--primary)] text-white py-2.5 text-sm font-semibold hover:bg-[var(--primary-dark)] disabled:opacity-50"
-              >
-                {busy ? "Working…" : "✓ Approve & create client"}
-              </button>
-              <button
-                onClick={onReject}
-                disabled={busy}
-                className="w-full rounded-lg bg-red-50 text-red-700 py-2.5 text-sm font-semibold hover:bg-red-100 disabled:opacity-50"
-              >
-                Reject
-              </button>
-            </div>
-          ) : data.status === "approved" ? (
-            <>
-              <Link
-                href={`/lender-match?applicationId=${data.id}${data.client_id ? `&clientId=${data.client_id}` : ""}`}
-                className="block rounded-2xl bg-[var(--primary)] text-white p-5 hover:bg-[var(--primary-dark)] transition"
-              >
-                <div className="font-bold">Continue to Lender Match →</div>
-                <p className="text-sm text-white/85 mt-1">
-                  AI ranks lenders for this client and composes the submission email.
+            {(() => {
+              const selfie = docs.find((d) => d.ai_classified_type === "selfie");
+              return selfie ? <IdentityCheckPanel doc={selfie} /> : null;
+            })()}
+          </section>
+
+          <aside className="space-y-4">
+            {isRejected ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--text-secondary)]">
+                This application was rejected on{" "}
+                {data.rejected_at ? formatLongDate(data.rejected_at) : "—"}.
+              </div>
+            ) : !isApproved ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-[0_4px_16px_rgba(21,19,29,0.05)]">
+                <NextStepLabel />
+                <h3 className="font-heading text-lg font-extrabold mt-2 mb-1.5">Review this application</h3>
+                <p className="text-sm text-[var(--text-secondary)] leading-relaxed mb-5">
+                  Approving creates a client profile and moves {firstName} into the document collection step.
                 </p>
-              </Link>
-              <DocumentRequestCard
-                app={data}
-                adviserEmail={adviserEmail}
-                adviserName={adviserName}
-                docCount={docs.length}
-                sent={data.document_request_sent_at != null}
-                onSend={() => markDocumentRequestSent(data.id).then(refresh)}
-                compact
-              />
-            </>
-          ) : (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--text-secondary)]">
-              This application was rejected on{" "}
-              {data.rejected_at ? formatLongDate(data.rejected_at) : "—"}.
-            </div>
-          )}
-        </aside>
+                <button
+                  onClick={onApprove}
+                  disabled={busy}
+                  className="w-full rounded-lg py-3 text-sm font-bold text-white bg-gradient-to-br from-[var(--primary)] to-[var(--primary-dark)] shadow-[0_6px_16px_rgba(91,61,245,0.32)] hover:opacity-95 disabled:opacity-50 transition"
+                >
+                  {busy ? "Working…" : "✓ Approve & create client"}
+                </button>
+                <button
+                  onClick={onReject}
+                  disabled={busy}
+                  className="w-full rounded-lg bg-red-50 text-red-700 py-2.5 text-sm font-semibold hover:bg-red-100 disabled:opacity-50 mt-2.5"
+                >
+                  Reject
+                </button>
+              </div>
+            ) : !docsComplete ? (
+              <>
+                <div className="px-1"><NextStepLabel /></div>
+                <DocumentRequestCard
+                  app={data}
+                  adviserEmail={adviserEmail}
+                  adviserName={adviserName}
+                  docCount={docs.length}
+                  receivedTypes={docs.map((d) => d.ai_classified_type)}
+                  sent={data.document_request_sent_at != null}
+                  onSend={() => markDocumentRequestSent(data.id).then(refresh)}
+                  compact
+                />
+              </>
+            ) : (
+              <>
+                <Link
+                  href={`/lender-match?applicationId=${data.id}${data.client_id ? `&clientId=${data.client_id}` : ""}`}
+                  className="block relative overflow-hidden rounded-2xl p-6 shadow-[0_10px_30px_rgba(67,39,214,0.35)] bg-gradient-to-br from-[var(--primary)] to-[var(--primary-dark)] hover:opacity-95 transition"
+                >
+                  <Sparkles size={140} strokeWidth={1} className="absolute -top-6 -right-6 text-white/15 pointer-events-none" />
+                  <div className="relative flex items-center gap-2 mb-1">
+                    <Sparkles size={15} className="text-white" />
+                    <span className="text-xs font-bold text-white/85 uppercase tracking-wide">Your next step</span>
+                  </div>
+                  <h3 className="relative font-heading text-lg font-extrabold text-white mt-2 mb-1.5">
+                    Ready for Lender Match
+                  </h3>
+                  <p className="relative text-sm text-white/85 leading-relaxed mb-5">
+                    All documents are in. AI will rank the best-fit lenders for {firstName} and draft the submission email.
+                  </p>
+                  <span className="relative w-full flex items-center justify-center gap-2 rounded-lg bg-white text-[var(--primary-dark)] py-3 text-sm font-bold shadow-[0_6px_16px_rgba(0,0,0,0.15)]">
+                    Continue to Lender Match
+                    <ArrowRight size={16} strokeWidth={2.5} />
+                  </span>
+                </Link>
+
+                {data.document_request_sent_at && (
+                  <div className="rounded-2xl border border-[var(--border)] bg-white p-4">
+                    <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)] mb-2">
+                      Already sent
+                    </div>
+                    <div className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+                      <Mail size={14} className="text-[var(--success)]" />
+                      Document request &middot; {formatLongDate(data.document_request_sent_at)}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        </div>
       </div>
     </>
+  );
+}
+
+function NextStepLabel() {
+  return (
+    <div className="flex items-center gap-2">
+      <CheckCircle2 size={16} className="text-[var(--primary)]" />
+      <span className="text-xs font-bold text-[var(--primary)] uppercase tracking-wide">Your next step</span>
+    </div>
   );
 }
 
